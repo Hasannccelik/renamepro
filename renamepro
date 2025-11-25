@@ -1,0 +1,146 @@
+#!/bin/bash
+
+# renamepro - Interaktif toplu yeniden adlandırma aracı
+# Özellikler:
+# 1) Ortak kelimeyi sil
+# 2) Ortak kelimeyi başka kelime ile değiştir
+# 3) Sıralı numaralandırma
+# 4) Ortak kelimeyi başa alma
+# 5) Tüm dosyaları temizleyip düz numara yapma
+# + UNDO (geri alma)
+
+UNDO_FILE="renamepro_undo.log"
+
+# --- UNDO MODU ---
+if [[ "$1" == "--undo" ]]; then
+    if [[ ! -f "$UNDO_FILE" ]]; then
+        echo "Geri alma dosyası bulunamadı: $UNDO_FILE"
+        exit 1
+    fi
+
+    echo "Geri alınıyor..."
+    while IFS="|" read -r old new; do
+        if [[ -f "$new" ]]; then
+            mv "$new" "$old"
+        fi
+    done < "$UNDO_FILE"
+
+    echo "Tüm işlemler geri alındı."
+    exit 0
+fi
+
+# --- Normal Mod ---
+
+shopt -s nullglob
+
+files=( *.mp3 *.wav *.flac *.m4a *.ogg )
+
+if [ ${#files[@]} -eq 0 ]; then
+    echo "Bu klasörde desteklenen formatta dosya yok."
+    exit 1
+fi
+
+echo "En çok tekrar eden kelimeler:"
+for f in "${files[@]}"; do
+    basename "$f" | tr ' ._-' '\n'
+done | sort | uniq -c | sort -nr | head -20
+
+echo
+echo "İşlem seç:"
+echo "1) Ortak kelimeyi sil"
+echo "2) Ortak kelimeyi başka kelime ile değiştir"
+echo "3) Tüm dosyaları sıralı olarak numaralandır"
+echo "4) Ortak kelimeyi dosya adının en başına al"
+echo "5) Dosya adlarını tamamen temizle ve düz numara yap"
+echo "6) Çık"
+echo
+read -p "Seçimin (1-6): " opt
+
+# --- UNDO LOĞUNU OLUŞTUR ---
+> "$UNDO_FILE"
+for f in "${files[@]}"; do
+    echo "$f|$f" >> "$UNDO_FILE"
+done
+
+# --- İşlem Başlangıcı ---
+
+case $opt in
+
+    1)
+        read -p "Silinecek kelime: " key
+        for f in "${files[@]}"; do
+            name="${f%.*}"
+            ext="${f##*.}"
+            newname="${name//$key/}"
+            newname=$(echo "$newname" | sed 's/  */ /g; s/^ *//; s/ *$//')
+            echo "$f|${newname}.${ext}" >> "$UNDO_FILE"
+            mv "$f" "${newname}.${ext}"
+        done
+        ;;
+
+    2)
+        read -p "Değiştirilecek kelime: " key
+        read -p "Yeni kelime: " rep
+        for f in "${files[@]}"; do
+            name="${f%.*}"
+            ext="${f##*.}"
+            newname="${name//$key/$rep}"
+            echo "$f|${newname}.${ext}" >> "$UNDO_FILE"
+            mv "$f" "${newname}.${ext}"
+        done
+        ;;
+
+    3)
+        read -p "Dosya adı tabanı (ör: Track): " base
+        counter=1
+        for f in "${files[@]}"; do
+            ext="${f##*.}"
+            printf -v num "%03d" $counter
+            new="${base}_${num}.${ext}"
+            echo "$f|$new" >> "$UNDO_FILE"
+            mv "$f" "$new"
+            ((counter++))
+        done
+        ;;
+
+    4)
+        read -p "Başa alınacak kelime: " key
+        for f in "${files[@]}"; do
+            name="${f%.*}"
+            ext="${f##*.}"
+            clean="${name//$key/}"
+            clean=$(echo "$clean" | sed 's/  */ /g; s/^ *//; s/ *$//')
+            new="${key}_${clean}.${ext}"
+            echo "$f|$new" >> "$UNDO_FILE"
+            mv "$f" "$new"
+        done
+        ;;
+
+    5)
+        read -p "Dosya adı tabanı (ör: File): " base
+        counter=1
+        for f in "${files[@]}"; do
+            ext="${f##*.}"
+            printf -v num "%03d" $counter
+            new="${base}_${num}.${ext}"
+            echo "$f|$new" >> "$UNDO_FILE"
+            mv "$f" "$new"
+            ((counter++))
+        done
+        ;;
+
+    6)
+        echo "Çıkılıyor."
+        exit 0
+        ;;
+
+    *)
+        echo "Geçersiz seçim."
+        exit 1
+        ;;
+esac
+
+echo
+echo "İşlem tamamlandı."
+echo "Geri almak için:"
+echo "renamepro --undo"
